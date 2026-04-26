@@ -1,0 +1,198 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Floppa: Ultimate Music Trip</title>
+    <style>
+        body { margin: 0; overflow: hidden; background: linear-gradient(to bottom, #2e004f 0%, #cc2b5e 40%, #ff4500 75%, #ff8c00 100%); font-family: 'Arial', sans-serif; height: 100vh; user-select: none; -webkit-user-select: none; touch-action: none; }
+        canvas { display: block; image-rendering: pixelated; position: relative; z-index: 2; }
+        #ui { position: absolute; top: 20px; left: 50%; transform: translateX(-50%); color: #fff; font-size: 26px; font-weight: bold; background: rgba(0,0,0,0.7); padding: 10px 35px; border-radius: 50px; border: 2px solid #ff4500; z-index: 100; box-shadow: 0 0 15px rgba(255, 69, 0, 0.5); }
+        #start-menu { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: rgba(0,0,0,0.5); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 300; backdrop-filter: blur(10px); }
+        h1 { color: #fff; font-size: 70px; margin: 0; text-shadow: 0 0 25px #ff4500; }
+        #track-list { color: #ffcc00; margin-bottom: 30px; font-size: 16px; text-align: center; line-height: 1.5; }
+        #start-btn { padding: 22px 70px; font-size: 32px; font-weight: bold; color: #fff; background: #ff4500; border: none; border-radius: 18px; cursor: pointer; box-shadow: 0 6px 0 #b33000; transition: 0.1s; }
+        #start-btn:active { transform: translateY(4px); box-shadow: 0 2px 0 #b33000; }
+        .touch-controls { display: none; position: fixed; bottom: 40px; width: 100%; z-index: 200; pointer-events: none; }
+        .btn { width: 85px; height: 85px; background: rgba(255,255,255,0.15); border: 2px solid rgba(255,255,255,0.4); border-radius: 20px; display: flex; justify-content: center; align-items: center; color: white; font-size: 40px; pointer-events: auto; backdrop-filter: blur(5px); }
+        .left-group { position: absolute; left: 40px; bottom: 0; display: flex; gap: 20px; }
+        .right-group { position: absolute; right: 40px; bottom: 0; }
+        .jump-btn { width: 100px; height: 100px; border-radius: 50%; background: rgba(255, 69, 0, 0.2); border-color: #ff4500; }
+    </style>
+</head>
+<body>
+
+    <div id="start-menu">
+        <h1>FLOPPA GO</h1>
+        <div id="track-list">
+            Sahara • After Dark<br>
+            Midnight City • Can You Feel My Heart
+        </div>
+        <button id="start-btn">СТАРТ</button>
+    </div>
+
+    <div id="ui">🥟 <span id="score">0</span></div>
+
+    <div class="touch-controls" id="mobileUI">
+        <div class="left-group">
+            <div class="btn" id="btnLeft">←</div>
+            <div class="btn" id="btnRight">→</div>
+        </div>
+        <div class="right-group">
+            <div class="btn jump-btn" id="btnJump">▲</div>
+        </div>
+    </div>
+
+    <canvas id="gameCanvas"></canvas>
+    <audio id="bgMusic"></audio>
+
+    <script>
+        const canvas = document.getElementById('gameCanvas');
+        const ctx = canvas.getContext('2d');
+        const audio = document.getElementById('bgMusic');
+
+        let gameState = 'MENU';
+        let score = 0;
+        const dpr = window.devicePixelRatio || 1;
+
+        // Плейлист
+        const playlist = ["sahara.mp3", "afterdark.mp3", "midnight.mp3", "can-you-feel.mp3"];
+        let currentTrackIndex = 0;
+
+        function playNext() {
+            audio.src = playlist[currentTrackIndex];
+            audio.play().catch(e => console.error("Файл не найден:", playlist[currentTrackIndex]));
+            currentTrackIndex = (currentTrackIndex + 1) % playlist.length;
+        }
+        audio.onended = playNext;
+
+        function setupCanvas() {
+            canvas.width = window.innerWidth * dpr;
+            canvas.height = window.innerHeight * dpr;
+            ctx.scale(dpr, dpr);
+            canvas.style.width = window.innerWidth + 'px';
+            canvas.style.height = window.innerHeight + 'px';
+        }
+        window.addEventListener('resize', setupCanvas);
+        setupCanvas();
+
+        const floppaImg = new Image(); floppaImg.src = 'Floppa.png';
+        const pelmenImg = new Image(); pelmenImg.src = 'Pelmen.png';
+
+        const camera = { x: 0 };
+        const keys = { left: false, right: false };
+        const player = { x: 100, y: 0, width: 110, height: 90, velX: 0, velY: 0, grounded: false, facingLeft: false };
+        
+        const platforms = [];
+        const pelmens = [];
+        const scenery = [];
+
+        function generateLevel() {
+            platforms.push({ x: 0, y: window.innerHeight - 150, width: 900, height: 150 });
+            for (let i = 0; i < 45; i++) {
+                scenery.push({ x: Math.random() * 9000, scale: 0.6 + Math.random() * 1.5, color: i % 2 === 0 ? '#3d1259' : '#2a0a3d' });
+            }
+            let lastX = 600, lastY = window.innerHeight - 150;
+            for (let i = 0; i < 500; i++) {
+                let gapX = 260 + Math.random() * 90;
+                let gapY = (Math.random() - 0.5) * 210;
+                let newX = lastX + gapX, newY = Math.max(250, Math.min(lastY + gapY, window.innerHeight - 200));
+                platforms.push({ x: newX, y: newY, width: 220, height: 40 });
+                pelmens.push({ x: newX + 85, y: newY - 60, w: 45, h: 45, collected: false });
+                lastX = newX + 220; lastY = newY;
+            }
+        }
+
+        function update() {
+            if (gameState !== 'PLAYING') return;
+            if (keys.left) { player.velX -= 0.8; player.facingLeft = true; }
+            else if (keys.right) { player.velX += 0.8; player.facingLeft = false; }
+            player.velX *= 0.9; player.velY += 0.6;
+            player.x += player.velX; player.y += player.velY;
+
+            player.grounded = false;
+            platforms.forEach(plat => {
+                if (player.velY >= 0 && player.x + 30 < plat.x + plat.width && player.x + player.width - 30 > plat.x && player.y + player.height > plat.y && player.y + player.height < plat.y + 40) {
+                    player.grounded = true; player.velY = 0; player.y = plat.y - player.height;
+                }
+            });
+
+            pelmens.forEach(p => {
+                if (!p.collected) {
+                    let dx = (player.x + player.width/2) - (p.x + p.w/2);
+                    let dy = (player.y + player.height/2) - (p.y + p.h/2);
+                    if (Math.sqrt(dx*dx + dy*dy) < 70) { p.collected = true; score++; document.getElementById('score').innerText = score; }
+                }
+            });
+
+            camera.x += (player.x - window.innerWidth / 3 - camera.x) * 0.08;
+            if (player.y > window.innerHeight + 500) { player.x = camera.x + 100; player.y = -200; player.velX = 0; player.velY = 0; }
+        }
+
+        function draw() {
+            ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+            if (gameState === 'MENU') { requestAnimationFrame(draw); return; }
+
+            const worldLoop = 9000;
+            scenery.forEach(item => {
+                let x = (item.x - camera.x * 0.3) % worldLoop;
+                if (x < -600) x += worldLoop;
+                const h = 300 * item.scale, w = 500 * item.scale;
+                const grad = ctx.createLinearGradient(x, window.innerHeight - 100 - h, x, window.innerHeight - 100);
+                grad.addColorStop(0, item.color); grad.addColorStop(1, '#1a052e');
+                ctx.fillStyle = grad; ctx.beginPath(); ctx.moveTo(x - w/2, window.innerHeight - 100); ctx.lineTo(x, window.innerHeight - 100 - h); ctx.lineTo(x + w/2, window.innerHeight - 100); ctx.fill();
+            });
+
+            ctx.fillStyle = 'rgba(0, 80, 180, 0.4)'; ctx.fillRect(0, window.innerHeight - 100, window.innerWidth, 100);
+
+            ctx.save();
+            ctx.translate(-camera.x, 0);
+            platforms.forEach(plat => {
+                ctx.fillStyle = '#1c0e00'; ctx.fillRect(plat.x, plat.y, plat.width, plat.height);
+                ctx.strokeStyle = '#ffcc00'; ctx.strokeRect(plat.x, plat.y, plat.width, plat.height);
+            });
+            pelmens.forEach(p => { if (!p.collected) ctx.drawImage(pelmenImg, p.x, p.y, p.w, p.h); });
+
+            ctx.save();
+            if (player.facingLeft) {
+                ctx.translate(player.x + player.width/2, player.y + player.height/2); ctx.scale(-1, 1);
+                ctx.drawImage(floppaImg, -player.width/2, -player.height/2, player.width, player.height);
+            } else { ctx.drawImage(floppaImg, player.x, player.y, player.width, player.height); }
+            ctx.restore();
+            ctx.restore();
+            requestAnimationFrame(draw);
+        }
+
+        document.getElementById('start-btn').addEventListener('click', () => {
+            gameState = 'PLAYING';
+            document.getElementById('start-menu').style.display = 'none';
+            document.getElementById('ui').style.display = 'block';
+            if ('ontouchstart' in window) document.getElementById('mobileUI').style.display = 'block';
+            playNext();
+        });
+
+        window.addEventListener('keydown', e => {
+            if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = true;
+            if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = true;
+            if ((e.code === 'Space' || e.code === 'KeyW' || e.code === 'ArrowUp') && player.grounded) { player.velY = -16; player.grounded = false; }
+        });
+        window.addEventListener('keyup', e => {
+            if (e.code === 'KeyA' || e.code === 'ArrowLeft') keys.left = false;
+            if (e.code === 'KeyD' || e.code === 'ArrowRight') keys.right = false;
+        });
+
+        const setupBtn = (id, action, stopAction) => {
+            const el = document.getElementById(id);
+            el.addEventListener('touchstart', e => { e.preventDefault(); action(); });
+            if (stopAction) el.addEventListener('touchend', e => { e.preventDefault(); stopAction(); });
+        };
+        setupBtn('btnLeft', () => keys.left = true, () => keys.left = false);
+        setupBtn('btnRight', () => keys.right = true, () => keys.right = false);
+        setupBtn('btnJump', () => { if (player.grounded) { player.velY = -16; player.grounded = false; } });
+
+        generateLevel();
+        setInterval(update, 1000/60);
+        draw();
+    </script>
+</body>
+</html>
